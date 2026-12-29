@@ -132,10 +132,10 @@ internal static class Program
         if (_trayIcon == null) return;
         var oldMenu = _trayIcon.ContextMenuStrip;
         var menu = new ContextMenuStrip();
-        menu.Items.Add(MakeModeItem("Compact (FPS / 1%)", HudDisplayMode.Compact));
-        menu.Items.Add(MakeModeItem("Standard (Slim Gaming Bar)", HudDisplayMode.Standard));
-        menu.Items.Add(MakeModeItem("Detailed (+ Frame Graph)", HudDisplayMode.Detailed));
-        menu.Items.Add(MakeModeItem("Hidden (Alt+R to show)", HudDisplayMode.Hidden));
+        menu.Items.Add(MakeModeItem("Compact", HudDisplayMode.Compact));
+        menu.Items.Add(MakeModeItem("Standard", HudDisplayMode.Standard));
+        menu.Items.Add(MakeModeItem("Detailed", HudDisplayMode.Detailed));
+        menu.Items.Add(MakeModeItem("Hidden", HudDisplayMode.Hidden));
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Settings...  (Alt+Shift+R)", null, (_, _) => ShowSettings());
         menu.Items.Add(new ToolStripSeparator());

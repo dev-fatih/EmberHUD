@@ -42,9 +42,22 @@ public sealed class SystemSensors : IDisposable
     private const uint IOCTL_EMI_GET_METADATA_SIZE = 0x224004;
     private const uint IOCTL_EMI_GET_METADATA = 0x224008;
     private const uint IOCTL_EMI_GET_MEASUREMENT = 0x22400C;
+    private const int EmiMeasurementEntrySize = 16; // 8-byte energy + 8-byte timestamp
+
+    private const uint GENERIC_READ = 0x80000000;
+    private const uint FILE_SHARE_READ_WRITE = 0x00000003;
+    private const uint OPEN_EXISTING = 3;
+    private const uint DIGCF_PRESENT = 0x00000002;
+    private const uint DIGCF_DEVICEINTERFACE = 0x00000010;
+    private const uint DISPLAY_DEVICE_PRIMARY_DEVICE = 0x00000004;
+
+    private static readonly DEVPROPKEY DEVPKEY_Device_PowerData = new()
+    {
+        fmtid = new Guid("A45C254E-DF1C-4EFD-8020-67D146A850E0"),
+        pid = 32
+    };
 
     private IntPtr _emiHandle = IntPtr.Zero;
-    private int _emiChannelCount;
     private int _emiPkgChannel = -1;
     private byte[]? _emiBuf;
     private ulong _prevEmiEnergy;
@@ -111,7 +124,7 @@ public sealed class SystemSensors : IDisposable
         try
         {
             Guid emiGuid = new("45BD8344-7ED6-49CF-A440-C276C933B053");
-            IntPtr devInfo = SetupDiGetClassDevs(ref emiGuid, null, IntPtr.Zero, 0x12); // DIGCF_PRESENT | DIGCF_DEVICEINTERFACE
+            IntPtr devInfo = SetupDiGetClassDevs(ref emiGuid, null, IntPtr.Zero, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE);
             if (devInfo == IntPtr.Zero || devInfo == new IntPtr(-1)) return;
             try
             {
@@ -132,7 +145,7 @@ public sealed class SystemSensors : IDisposable
                         string? devPath = Marshal.PtrToStringUni(IntPtr.Add(detailBuf, 4));
                         if (string.IsNullOrEmpty(devPath)) continue;
 
-                        IntPtr h = CreateFileW(devPath, 0x80000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero);
+                        IntPtr h = CreateFileW(devPath, GENERIC_READ, FILE_SHARE_READ_WRITE, IntPtr.Zero, OPEN_EXISTING, 0, IntPtr.Zero);
                         if (h == IntPtr.Zero || h == new IntPtr(-1)) continue;
 
                         byte[] verBuf = new byte[4];
@@ -204,15 +217,14 @@ public sealed class SystemSensors : IDisposable
                         int chosen = pkgIdx >= 0 ? pkgIdx : cpuFallbackIdx;
                         if (chosen >= 0)
                         {
-                            byte[] meas = new byte[chCount * 16];
+                            byte[] meas = new byte[chCount * EmiMeasurementEntrySize];
                             if (DeviceIoControl(h, IOCTL_EMI_GET_MEASUREMENT, IntPtr.Zero, 0, meas, (uint)meas.Length, out _, IntPtr.Zero))
                             {
                                 _emiHandle = h;
-                                _emiChannelCount = chCount;
                                 _emiPkgChannel = chosen;
                                 _emiBuf = meas;
-                                _prevEmiEnergy = BitConverter.ToUInt64(meas, chosen * 16);
-                                _prevEmiTime = BitConverter.ToUInt64(meas, chosen * 16 + 8);
+                                _prevEmiEnergy = BitConverter.ToUInt64(meas, chosen * EmiMeasurementEntrySize);
+                                _prevEmiTime = BitConverter.ToUInt64(meas, chosen * EmiMeasurementEntrySize + 8);
                                 break;
                             }
                         }
@@ -240,7 +252,7 @@ public sealed class SystemSensors : IDisposable
         {
             if (DeviceIoControl(_emiHandle, IOCTL_EMI_GET_MEASUREMENT, IntPtr.Zero, 0, _emiBuf, (uint)_emiBuf.Length, out _, IntPtr.Zero))
             {
-                int off = _emiPkgChannel * 16;
+                int off = _emiPkgChannel * EmiMeasurementEntrySize;
                 ulong energy = BitConverter.ToUInt64(_emiBuf, off);
                 ulong time = BitConverter.ToUInt64(_emiBuf, off + 8);
 
@@ -283,7 +295,7 @@ public sealed class SystemSensors : IDisposable
         try
         {
             Guid displayClass = new("4d36e968-e325-11ce-bfc1-08002be10318");
-            IntPtr devInfo = SetupDiGetClassDevs(ref displayClass, "PCI", IntPtr.Zero, 0x02);
+            IntPtr devInfo = SetupDiGetClassDevs(ref displayClass, "PCI", IntPtr.Zero, DIGCF_PRESENT);
             if (devInfo == IntPtr.Zero || devInfo == new IntPtr(-1)) return;
             try
             {
@@ -318,7 +330,7 @@ public sealed class SystemSensors : IDisposable
             var dd = new DISPLAY_DEVICE { cb = Marshal.SizeOf<DISPLAY_DEVICE>() };
             for (uint i = 0; EnumDisplayDevicesW(null, i, ref dd, 0); i++)
             {
-                if ((dd.StateFlags & 0x00000004) != 0) // DISPLAY_DEVICE_PRIMARY_DEVICE
+                if ((dd.StateFlags & DISPLAY_DEVICE_PRIMARY_DEVICE) != 0)
                 {
                     // If NVIDIA drives the primary display directly, D3 sleep handling is not needed
                     return !dd.DeviceString.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase);
@@ -344,13 +356,13 @@ public sealed class SystemSensors : IDisposable
         if (!_hasNvidiaDevInst) return false;
         try
         {
-            var key = new DEVPROPKEY { fmtid = new Guid("A45C254E-DF1C-4EFD-8020-67D146A850E0"), pid = 32 };
+            DEVPROPKEY key = DEVPKEY_Device_PowerData;
             uint propType = 0;
             uint bufSize = 64;
             byte[] buf = new byte[bufSize];
             int cr = CM_Get_DevNode_PropertyW(_nvidiaDevInst, ref key, out propType, buf, ref bufSize, 0);
             if (cr == 0 && bufSize >= 8)
-                return BitConverter.ToInt32(buf, 4) >= 2; // D1/D2/D3 = sleeping
+                return BitConverter.ToInt32(buf, 4) >= 2; // CM_POWER_DATA.PD_MostRecentPowerState: D1..D3 >= 2
         }
         catch { }
         return false;
@@ -509,49 +521,174 @@ public sealed class SystemSensors : IDisposable
         if (_nvmlInitialized) { try { nvmlShutdown(); } catch { } _nvmlInitialized = false; }
     }
 
-    [StructLayout(LayoutKind.Explicit)] private struct PDH_FMT_COUNTERVALUE { [FieldOffset(0)] public uint CStatus; [FieldOffset(8)] public double doubleValue; }
-    [StructLayout(LayoutKind.Sequential)] private struct MEMORYSTATUSEX { public uint dwLength, dwMemoryLoad; public ulong ullTotalPhys, ullAvailPhys, ullTotalPageFile, ullAvailPageFile, ullTotalVirtual, ullAvailVirtual, ullAvailExtendedVirtual; }
-    [StructLayout(LayoutKind.Sequential)] private struct NVML_UTIL { public uint gpu, memory; }
-    [StructLayout(LayoutKind.Sequential)] private struct NVML_MEM { public ulong total, free, used; }
-    [StructLayout(LayoutKind.Sequential)] private struct SP_DEVINFO_DATA { public int cbSize; public Guid ClassGuid; public uint DevInst; public IntPtr Reserved; }
-    [StructLayout(LayoutKind.Sequential)] private struct SP_DEVICE_INTERFACE_DATA { public uint cbSize; public Guid InterfaceClassGuid; public uint Flags; public IntPtr Reserved; }
-    [StructLayout(LayoutKind.Sequential)] private struct DEVPROPKEY { public Guid fmtid; public uint pid; }
+    [StructLayout(LayoutKind.Explicit)]
+    private struct PDH_FMT_COUNTERVALUE
+    {
+        [FieldOffset(0)] public uint CStatus;
+        [FieldOffset(8)] public double doubleValue;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MEMORYSTATUSEX
+    {
+        public uint dwLength;
+        public uint dwMemoryLoad;
+        public ulong ullTotalPhys;
+        public ulong ullAvailPhys;
+        public ulong ullTotalPageFile;
+        public ulong ullAvailPageFile;
+        public ulong ullTotalVirtual;
+        public ulong ullAvailVirtual;
+        public ulong ullAvailExtendedVirtual;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NVML_UTIL
+    {
+        public uint gpu;
+        public uint memory;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NVML_MEM
+    {
+        public ulong total;
+        public ulong free;
+        public ulong used;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SP_DEVINFO_DATA
+    {
+        public int cbSize;
+        public Guid ClassGuid;
+        public uint DevInst;
+        public IntPtr Reserved;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SP_DEVICE_INTERFACE_DATA
+    {
+        public uint cbSize;
+        public Guid InterfaceClassGuid;
+        public uint Flags;
+        public IntPtr Reserved;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct DEVPROPKEY
+    {
+        public Guid fmtid;
+        public uint pid;
+    }
+
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct DISPLAY_DEVICE
     {
         public int cb;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string DeviceName;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string DeviceString;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
+        public string DeviceName;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)]
+        public string DeviceString;
         public uint StateFlags;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string DeviceID;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string DeviceKey;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)]
+        public string DeviceID;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)]
+        public string DeviceKey;
     }
 
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool EnumDisplayDevicesW(string? lpDevice, uint iDevNum, ref DISPLAY_DEVICE lpDisplayDevice, uint dwFlags);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern bool EnumDisplayDevicesW(string? lpDevice, uint iDevNum, ref DISPLAY_DEVICE lpDisplayDevice, uint dwFlags);
 
-    [DllImport("pdh.dll", CharSet = CharSet.Unicode)] private static extern uint PdhOpenQuery(string? src, IntPtr userData, out IntPtr query);
-    [DllImport("pdh.dll", CharSet = CharSet.Unicode)] private static extern uint PdhAddEnglishCounterW(IntPtr query, string path, IntPtr userData, out IntPtr counter);
-    [DllImport("pdh.dll")] private static extern uint PdhCollectQueryData(IntPtr query);
-    [DllImport("pdh.dll")] private static extern uint PdhGetFormattedCounterValue(IntPtr counter, uint format, out uint type, out PDH_FMT_COUNTERVALUE value);
-    [DllImport("pdh.dll")] private static extern uint PdhCloseQuery(IntPtr query);
-    [DllImport("kernel32.dll")] private static extern bool GlobalMemoryStatusEx(ref MEMORYSTATUSEX lpBuffer);
-    [DllImport("kernel32.dll")] private static extern bool GetSystemTimes(out ulong idleTime, out ulong kernelTime, out ulong userTime);
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern IntPtr CreateFileW(string name, uint access, uint share, IntPtr sec, uint disp, uint flags, IntPtr tmpl);
-    [DllImport("kernel32.dll", SetLastError = true)] private static extern bool DeviceIoControl(IntPtr h, uint code, IntPtr inB, uint inS, byte[] outB, uint outS, out uint ret, IntPtr ov);
-    [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr h);
-    [DllImport("setupapi.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern IntPtr SetupDiGetClassDevs(ref Guid classGuid, string? enumerator, IntPtr hwndParent, uint flags);
-    [DllImport("setupapi.dll", SetLastError = true)] private static extern bool SetupDiEnumDeviceInfo(IntPtr deviceInfoSet, uint memberIndex, ref SP_DEVINFO_DATA deviceInfoData);
-    [DllImport("setupapi.dll", SetLastError = true)] private static extern bool SetupDiEnumDeviceInterfaces(IntPtr deviceInfoSet, IntPtr deviceInfoData, ref Guid interfaceClassGuid, uint memberIndex, ref SP_DEVICE_INTERFACE_DATA deviceInterfaceData);
-    [DllImport("setupapi.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern bool SetupDiGetDeviceInterfaceDetailW(IntPtr deviceInfoSet, ref SP_DEVICE_INTERFACE_DATA deviceInterfaceData, IntPtr detail, uint detailSize, out uint requiredSize, IntPtr deviceInfoData);
-    [DllImport("setupapi.dll", SetLastError = true)] private static extern bool SetupDiDestroyDeviceInfoList(IntPtr deviceInfoSet);
-    [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)] private static extern int CM_Get_Device_IDW(uint dnDevInst, [Out] char[] buffer, int bufferLen, uint ulFlags);
-    [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)] private static extern int CM_Get_DevNode_PropertyW(uint dnDevInst, ref DEVPROPKEY propertyKey, out uint propertyType, [Out] byte[] propertyBuffer, ref uint propertyBufferSize, uint ulFlags);
-    [DllImport("nvml.dll")] private static extern int nvmlInit_v2();
-    [DllImport("nvml.dll")] private static extern int nvmlShutdown();
-    [DllImport("nvml.dll")] private static extern int nvmlDeviceGetHandleByIndex_v2(uint idx, out IntPtr dev);
-    [DllImport("nvml.dll")] private static extern int nvmlDeviceGetTemperature(IntPtr dev, uint sensor, out uint temp);
-    [DllImport("nvml.dll")] private static extern int nvmlDeviceGetPowerUsage(IntPtr dev, out uint mw);
-    [DllImport("nvml.dll")] private static extern int nvmlDeviceGetClockInfo(IntPtr dev, uint type, out uint mhz);
-    [DllImport("nvml.dll")] private static extern int nvmlDeviceGetUtilizationRates(IntPtr dev, out NVML_UTIL util);
-    [DllImport("nvml.dll")] private static extern int nvmlDeviceGetMemoryInfo(IntPtr dev, out NVML_MEM mem);
+    [DllImport("pdh.dll", CharSet = CharSet.Unicode)]
+    private static extern uint PdhOpenQuery(string? src, IntPtr userData, out IntPtr query);
+
+    [DllImport("pdh.dll", CharSet = CharSet.Unicode)]
+    private static extern uint PdhAddEnglishCounterW(IntPtr query, string path, IntPtr userData, out IntPtr counter);
+
+    [DllImport("pdh.dll")]
+    private static extern uint PdhCollectQueryData(IntPtr query);
+
+    [DllImport("pdh.dll")]
+    private static extern uint PdhGetFormattedCounterValue(IntPtr counter, uint format, out uint type, out PDH_FMT_COUNTERVALUE value);
+
+    [DllImport("pdh.dll")]
+    private static extern uint PdhCloseQuery(IntPtr query);
+
+    [DllImport("kernel32.dll")]
+    private static extern bool GlobalMemoryStatusEx(ref MEMORYSTATUSEX lpBuffer);
+
+    [DllImport("kernel32.dll")]
+    private static extern bool GetSystemTimes(out ulong idleTime, out ulong kernelTime, out ulong userTime);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr CreateFileW(string name, uint access, uint share, IntPtr sec, uint disp, uint flags, IntPtr tmpl);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool DeviceIoControl(IntPtr h, uint code, IntPtr inB, uint inS, byte[] outB, uint outS, out uint ret, IntPtr ov);
+
+    [DllImport("kernel32.dll")]
+    private static extern bool CloseHandle(IntPtr h);
+
+    [DllImport("setupapi.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr SetupDiGetClassDevs(ref Guid classGuid, string? enumerator, IntPtr hwndParent, uint flags);
+
+    [DllImport("setupapi.dll", SetLastError = true)]
+    private static extern bool SetupDiEnumDeviceInfo(IntPtr deviceInfoSet, uint memberIndex, ref SP_DEVINFO_DATA deviceInfoData);
+
+    [DllImport("setupapi.dll", SetLastError = true)]
+    private static extern bool SetupDiEnumDeviceInterfaces(
+        IntPtr deviceInfoSet,
+        IntPtr deviceInfoData,
+        ref Guid interfaceClassGuid,
+        uint memberIndex,
+        ref SP_DEVICE_INTERFACE_DATA deviceInterfaceData);
+
+    [DllImport("setupapi.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool SetupDiGetDeviceInterfaceDetailW(
+        IntPtr deviceInfoSet,
+        ref SP_DEVICE_INTERFACE_DATA deviceInterfaceData,
+        IntPtr detail,
+        uint detailSize,
+        out uint requiredSize,
+        IntPtr deviceInfoData);
+
+    [DllImport("setupapi.dll", SetLastError = true)]
+    private static extern bool SetupDiDestroyDeviceInfoList(IntPtr deviceInfoSet);
+
+    [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)]
+    private static extern int CM_Get_Device_IDW(uint dnDevInst, [Out] char[] buffer, int bufferLen, uint ulFlags);
+
+    [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)]
+    private static extern int CM_Get_DevNode_PropertyW(
+        uint dnDevInst,
+        ref DEVPROPKEY propertyKey,
+        out uint propertyType,
+        [Out] byte[] propertyBuffer,
+        ref uint propertyBufferSize,
+        uint ulFlags);
+
+    [DllImport("nvml.dll")]
+    private static extern int nvmlInit_v2();
+
+    [DllImport("nvml.dll")]
+    private static extern int nvmlShutdown();
+
+    [DllImport("nvml.dll")]
+    private static extern int nvmlDeviceGetHandleByIndex_v2(uint idx, out IntPtr dev);
+
+    [DllImport("nvml.dll")]
+    private static extern int nvmlDeviceGetTemperature(IntPtr dev, uint sensor, out uint temp);
+
+    [DllImport("nvml.dll")]
+    private static extern int nvmlDeviceGetPowerUsage(IntPtr dev, out uint mw);
+
+    [DllImport("nvml.dll")]
+    private static extern int nvmlDeviceGetClockInfo(IntPtr dev, uint type, out uint mhz);
+
+    [DllImport("nvml.dll")]
+    private static extern int nvmlDeviceGetUtilizationRates(IntPtr dev, out NVML_UTIL util);
+
+    [DllImport("nvml.dll")]
+    private static extern int nvmlDeviceGetMemoryInfo(IntPtr dev, out NVML_MEM mem);
 }

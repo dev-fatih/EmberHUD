@@ -306,15 +306,27 @@ public sealed unsafe class EtwFrameTracker : IDisposable
         {
             lock (_sync)
             {
-                _trackedPid = 0; _trackedName = ""; _ringCount = 0; _graphCount = 0; _lastPresentQpc = 0; _pidUsesDxgi = false;
+                ResetTrackedProcessLocked(0, "");
             }
             return;
         }
 
         lock (_sync)
         {
-            _trackedPid = fgPid; _trackedName = name; _ringHead = 0; _ringCount = 0; _graphHead = 0; _graphCount = 0; _lastPresentQpc = 0; _pidUsesDxgi = false;
+            ResetTrackedProcessLocked(fgPid, name);
         }
+    }
+
+    private void ResetTrackedProcessLocked(uint pid, string name)
+    {
+        _trackedPid = pid;
+        _trackedName = name;
+        _ringHead = 0;
+        _ringCount = 0;
+        _graphHead = 0;
+        _graphCount = 0;
+        _lastPresentQpc = 0;
+        _pidUsesDxgi = false;
     }
 
     private static void StopExistingSession()
@@ -408,37 +420,256 @@ public sealed unsafe class EtwFrameTracker : IDisposable
 
     private static void ZeroMemory(IntPtr ptr, int size)
     {
-        for (int i = 0; i < size; i++) Marshal.WriteByte(ptr, i, 0);
+        NativeMemory.Clear((void*)ptr, (nuint)size);
     }
 
     [UnmanagedFunctionPointer(CallingConvention.StdCall)]
     private delegate void EventRecordCallback(EVENT_RECORD* eventRecord);
 
-    [StructLayout(LayoutKind.Sequential)] private struct WNODE_HEADER { public uint BufferSize, ProviderId; public ulong HistoricalContext; public long TimeStamp; public Guid Guid; public uint ClientContext, Flags; }
-    [StructLayout(LayoutKind.Sequential)] private struct EVENT_TRACE_PROPERTIES { public WNODE_HEADER Wnode; public uint BufferSize, MinimumBuffers, MaximumBuffers, MaximumFileSize, LogFileMode, FlushTimer, EnableFlags; public int AgeLimit; public uint NumberOfBuffers, FreeBuffers, EventsLost, BuffersWritten, LogBuffersLost, RealTimeBuffersLost; public IntPtr LoggerThreadId; public uint LogFileNameOffset, LoggerNameOffset; }
-    [StructLayout(LayoutKind.Sequential)] private struct SYSTEMTIME { public ushort Year, Month, DayOfWeek, Day, Hour, Minute, Second, Milliseconds; }
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] private struct TIME_ZONE_INFORMATION { public int Bias; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string StandardName; public SYSTEMTIME StandardDate; public int StandardBias; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string DaylightName; public SYSTEMTIME DaylightDate; public int DaylightBias; }
-    [StructLayout(LayoutKind.Sequential)] private struct TRACE_LOGFILE_HEADER { public uint BufferSize, Version, ProviderVersion, NumberOfProcessors; public long EndTime; public uint TimerResolution, MaximumFileSize, LogFileMode, BuffersWritten; public Guid LogInstanceGuid; public IntPtr LoggerName, LogFileName; public TIME_ZONE_INFORMATION TimeZone; public long BootTime, PerfFreq, StartTime; public uint ReservedFlags, BuffersLost; }
-    [StructLayout(LayoutKind.Sequential)] private struct EVENT_TRACE_HEADER { public ushort Size, FieldTypeFlags; public uint Version, ThreadId, ProcessId; public long TimeStamp; public Guid Guid; public uint KernelTime, UserTime; }
-    [StructLayout(LayoutKind.Sequential)] private struct EVENT_TRACE { public EVENT_TRACE_HEADER Header; public uint InstanceId, ParentInstanceId; public Guid ParentGuid; public IntPtr MofData; public uint MofLength, ClientContext; }
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] private struct EVENT_TRACE_LOGFILEW { public string? LogFileName, LoggerName; public long CurrentTime; public uint BuffersRead, ProcessTraceMode; public EVENT_TRACE CurrentEvent; public TRACE_LOGFILE_HEADER LogfileHeader; public IntPtr BufferCallback; public uint BufferSize, Filled, EventsLost; public IntPtr EventRecordCallback; public uint IsKernelTrace; public IntPtr Context; }
-    [StructLayout(LayoutKind.Sequential)] private struct EVENT_DESCRIPTOR { public ushort Id; public byte Version, Channel, Level, Opcode; public ushort Task; public ulong Keyword; }
-    [StructLayout(LayoutKind.Sequential)] private struct EVENT_HEADER { public ushort Size, HeaderType, Flags, EventProperty; public uint ThreadId, ProcessId; public long TimeStamp; public Guid ProviderId; public EVENT_DESCRIPTOR EventDescriptor; public ulong ProcessorTime; public Guid ActivityId; }
-    [StructLayout(LayoutKind.Sequential)] private struct ETW_BUFFER_CONTEXT { public byte ProcessorNumber, Alignment; public ushort LoggerId; }
-    [StructLayout(LayoutKind.Sequential)] private struct EVENT_RECORD { public EVENT_HEADER EventHeader; public ETW_BUFFER_CONTEXT BufferContext; public ushort ExtendedDataCount, UserDataLength; public IntPtr ExtendedData, UserData, UserContext; }
-    [StructLayout(LayoutKind.Sequential, Pack = 1)] private struct EVENT_FILTER_EVENT_ID { public byte FilterIn, Reserved; public ushort Count, EventId; }
-    [StructLayout(LayoutKind.Sequential)] private struct EVENT_FILTER_DESCRIPTOR { public ulong Ptr; public uint Size, Type; }
-    [StructLayout(LayoutKind.Sequential)] private struct ENABLE_TRACE_PARAMETERS { public uint Version, EnableProperty, ControlFlags; public Guid SourceId; public IntPtr EnableFilterDesc; public uint FilterDescCount; }
+    [StructLayout(LayoutKind.Sequential)]
+    private struct WNODE_HEADER
+    {
+        public uint BufferSize;
+        public uint ProviderId;
+        public ulong HistoricalContext;
+        public long TimeStamp;
+        public Guid Guid;
+        public uint ClientContext;
+        public uint Flags;
+    }
 
-    [DllImport("advapi32.dll", CharSet = CharSet.Unicode)] private static extern uint StartTraceW(out ulong sessionHandle, string instanceName, IntPtr properties);
-    [DllImport("advapi32.dll", CharSet = CharSet.Unicode)] private static extern uint ControlTraceW(ulong sessionHandle, string instanceName, IntPtr properties, uint controlCode);
-    [DllImport("advapi32.dll")] private static extern uint EnableTraceEx2(ulong traceHandle, ref Guid providerId, uint controlCode, byte level, ulong matchAnyKeyword, ulong matchAllKeyword, uint timeout, IntPtr enableParameters);
-    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern ulong OpenTraceW(ref EVENT_TRACE_LOGFILEW logfile);
-    [DllImport("advapi32.dll")] private static extern uint ProcessTrace(ulong* handleArray, uint handleCount, IntPtr startTime, IntPtr endTime);
-    [DllImport("advapi32.dll")] private static extern uint CloseTrace(ulong traceHandle);
-    [DllImport("kernel32.dll")] private static extern bool QueryPerformanceCounter(out long lpPerformanceCount);
-    [DllImport("kernel32.dll")] private static extern bool QueryPerformanceFrequency(out long lpFrequency);
-    [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
-    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr FindWindowExW(IntPtr hwndParent, IntPtr hwndChildAfter, string? lpszClass, string? lpszWindow);
+    [StructLayout(LayoutKind.Sequential)]
+    private struct EVENT_TRACE_PROPERTIES
+    {
+        public WNODE_HEADER Wnode;
+        public uint BufferSize;
+        public uint MinimumBuffers;
+        public uint MaximumBuffers;
+        public uint MaximumFileSize;
+        public uint LogFileMode;
+        public uint FlushTimer;
+        public uint EnableFlags;
+        public int AgeLimit;
+        public uint NumberOfBuffers;
+        public uint FreeBuffers;
+        public uint EventsLost;
+        public uint BuffersWritten;
+        public uint LogBuffersLost;
+        public uint RealTimeBuffersLost;
+        public IntPtr LoggerThreadId;
+        public uint LogFileNameOffset;
+        public uint LoggerNameOffset;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SYSTEMTIME
+    {
+        public ushort Year;
+        public ushort Month;
+        public ushort DayOfWeek;
+        public ushort Day;
+        public ushort Hour;
+        public ushort Minute;
+        public ushort Second;
+        public ushort Milliseconds;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct TIME_ZONE_INFORMATION
+    {
+        public int Bias;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
+        public string StandardName;
+        public SYSTEMTIME StandardDate;
+        public int StandardBias;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
+        public string DaylightName;
+        public SYSTEMTIME DaylightDate;
+        public int DaylightBias;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct TRACE_LOGFILE_HEADER
+    {
+        public uint BufferSize;
+        public uint Version;
+        public uint ProviderVersion;
+        public uint NumberOfProcessors;
+        public long EndTime;
+        public uint TimerResolution;
+        public uint MaximumFileSize;
+        public uint LogFileMode;
+        public uint BuffersWritten;
+        public Guid LogInstanceGuid;
+        public IntPtr LoggerName;
+        public IntPtr LogFileName;
+        public TIME_ZONE_INFORMATION TimeZone;
+        public long BootTime;
+        public long PerfFreq;
+        public long StartTime;
+        public uint ReservedFlags;
+        public uint BuffersLost;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct EVENT_TRACE_HEADER
+    {
+        public ushort Size;
+        public ushort FieldTypeFlags;
+        public uint Version;
+        public uint ThreadId;
+        public uint ProcessId;
+        public long TimeStamp;
+        public Guid Guid;
+        public uint KernelTime;
+        public uint UserTime;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct EVENT_TRACE
+    {
+        public EVENT_TRACE_HEADER Header;
+        public uint InstanceId;
+        public uint ParentInstanceId;
+        public Guid ParentGuid;
+        public IntPtr MofData;
+        public uint MofLength;
+        public uint ClientContext;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct EVENT_TRACE_LOGFILEW
+    {
+        public string? LogFileName;
+        public string? LoggerName;
+        public long CurrentTime;
+        public uint BuffersRead;
+        public uint ProcessTraceMode;
+        public EVENT_TRACE CurrentEvent;
+        public TRACE_LOGFILE_HEADER LogfileHeader;
+        public IntPtr BufferCallback;
+        public uint BufferSize;
+        public uint Filled;
+        public uint EventsLost;
+        public IntPtr EventRecordCallback;
+        public uint IsKernelTrace;
+        public IntPtr Context;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct EVENT_DESCRIPTOR
+    {
+        public ushort Id;
+        public byte Version;
+        public byte Channel;
+        public byte Level;
+        public byte Opcode;
+        public ushort Task;
+        public ulong Keyword;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct EVENT_HEADER
+    {
+        public ushort Size;
+        public ushort HeaderType;
+        public ushort Flags;
+        public ushort EventProperty;
+        public uint ThreadId;
+        public uint ProcessId;
+        public long TimeStamp;
+        public Guid ProviderId;
+        public EVENT_DESCRIPTOR EventDescriptor;
+        public ulong ProcessorTime;
+        public Guid ActivityId;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ETW_BUFFER_CONTEXT
+    {
+        public byte ProcessorNumber;
+        public byte Alignment;
+        public ushort LoggerId;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct EVENT_RECORD
+    {
+        public EVENT_HEADER EventHeader;
+        public ETW_BUFFER_CONTEXT BufferContext;
+        public ushort ExtendedDataCount;
+        public ushort UserDataLength;
+        public IntPtr ExtendedData;
+        public IntPtr UserData;
+        public IntPtr UserContext;
+    }
+
+    [StructLayout(LayoutKind.Sequential, Pack = 1)]
+    private struct EVENT_FILTER_EVENT_ID
+    {
+        public byte FilterIn;
+        public byte Reserved;
+        public ushort Count;
+        public ushort EventId;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct EVENT_FILTER_DESCRIPTOR
+    {
+        public ulong Ptr;
+        public uint Size;
+        public uint Type;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ENABLE_TRACE_PARAMETERS
+    {
+        public uint Version;
+        public uint EnableProperty;
+        public uint ControlFlags;
+        public Guid SourceId;
+        public IntPtr EnableFilterDesc;
+        public uint FilterDescCount;
+    }
+
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode)]
+    private static extern uint StartTraceW(out ulong sessionHandle, string instanceName, IntPtr properties);
+
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode)]
+    private static extern uint ControlTraceW(ulong sessionHandle, string instanceName, IntPtr properties, uint controlCode);
+
+    [DllImport("advapi32.dll")]
+    private static extern uint EnableTraceEx2(
+        ulong traceHandle,
+        ref Guid providerId,
+        uint controlCode,
+        byte level,
+        ulong matchAnyKeyword,
+        ulong matchAllKeyword,
+        uint timeout,
+        IntPtr enableParameters);
+
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern ulong OpenTraceW(ref EVENT_TRACE_LOGFILEW logfile);
+
+    [DllImport("advapi32.dll")]
+    private static extern uint ProcessTrace(ulong* handleArray, uint handleCount, IntPtr startTime, IntPtr endTime);
+
+    [DllImport("advapi32.dll")]
+    private static extern uint CloseTrace(ulong traceHandle);
+
+    [DllImport("kernel32.dll")]
+    private static extern bool QueryPerformanceCounter(out long lpPerformanceCount);
+
+    [DllImport("kernel32.dll")]
+    private static extern bool QueryPerformanceFrequency(out long lpFrequency);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr FindWindowExW(IntPtr hwndParent, IntPtr hwndChildAfter, string? lpszClass, string? lpszWindow);
 }

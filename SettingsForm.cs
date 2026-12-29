@@ -84,7 +84,7 @@ internal sealed class ModernSlider : Control
             g.FillPath(fillBrush, fillPath);
         }
 
-        // Crisp circular thumb
+        // Thumb
         int thumbR = 7;
         using (var glow = new SolidBrush(Color.FromArgb(60, 255, 115, 25)))
             g.FillEllipse(glow, thumbX - thumbR - 2, cy - thumbR - 2, (thumbR + 2) * 2, (thumbR + 2) * 2);
@@ -293,7 +293,7 @@ public sealed class SettingsForm : Form
 
         int row = 0;
 
-        // 1. Display Mode
+        // Display mode
         body.Controls.Add(MakeSectionLabel("Display Mode (Alt + R)", new Padding(0, 0, 0, 6)), 0, row++);
         var modeGrid = MakeEqualRowGrid(4, new Padding(0, 0, 0, 14));
         string[] modeNames = ["Compact", "Standard", "Detailed", "Hidden"];
@@ -307,7 +307,7 @@ public sealed class SettingsForm : Form
         }
         body.Controls.Add(modeGrid, 0, row++);
 
-        // 2. Screen Corner
+        // Screen position
         body.Controls.Add(MakeSectionLabel("Screen Position", new Padding(0, 0, 0, 6)), 0, row++);
         var cornerGrid = MakeEqualRowGrid(4, new Padding(0, 0, 0, 14));
         string[] cornerNames = ["Top-Right", "Top-Left", "Bottom-Right", "Bottom-Left"];
@@ -321,30 +321,28 @@ public sealed class SettingsForm : Form
         }
         body.Controls.Add(cornerGrid, 0, row++);
 
-        // 3. Text & HUD Scale
-        body.Controls.Add(MakeSliderHeader("Text && HUD Scale (Readability)", out _lblScaleVal), 0, row++);
+        // Sliders
+        body.Controls.Add(MakeSliderHeader("Text && HUD Scale", out _lblScaleVal), 0, row++);
         _sliderScale = new ModernSlider { Dock = DockStyle.Top, Minimum = 85, Maximum = 135, Step = 5, Margin = new Padding(0, 2, 0, 12) };
         _sliderScale.ValueChanged += (_, _) => { if (_updating) return; _settings.Scale = Math.Round(_sliderScale.Value / 100.0, 2); Commit(); };
         body.Controls.Add(_sliderScale, 0, row++);
 
-        // 4. Background Opacity
-        body.Controls.Add(MakeSliderHeader("Background Opacity (0% = Frameless Text)", out _lblOpacityVal), 0, row++);
+        body.Controls.Add(MakeSliderHeader("Background Opacity (0% = Frameless)", out _lblOpacityVal), 0, row++);
         _sliderOpacity = new ModernSlider { Dock = DockStyle.Top, Minimum = 0, Maximum = 92, Step = 2, Margin = new Padding(0, 2, 0, 12) };
         _sliderOpacity.ValueChanged += (_, _) => { if (_updating) return; _settings.Opacity = Math.Round(_sliderOpacity.Value / 100.0, 2); Commit(); };
         body.Controls.Add(_sliderOpacity, 0, row++);
 
-        // 5. Edge Margin
         body.Controls.Add(MakeSliderHeader("Edge Margin", out _lblMarginVal), 0, row++);
         _sliderMargin = new ModernSlider { Dock = DockStyle.Top, Minimum = 4, Maximum = 48, Step = 2, Margin = new Padding(0, 2, 0, 14) };
         _sliderMargin.ValueChanged += (_, _) => { if (_updating) return; _settings.EdgeMargin = _sliderMargin.Value; Commit(); };
         body.Controls.Add(_sliderMargin, 0, row++);
 
-        // 6. Sensor Refresh Rate
+        // Refresh rate
         body.Controls.Add(MakeSectionLabel("Sensor Refresh Rate", new Padding(0, 0, 0, 6)), 0, row++);
         var rateGrid = MakeEqualRowGrid(2, new Padding(0, 0, 0, 14));
         _btnRate500 = MakePillButton("500 ms (Responsive)", () => { _settings.UpdateIntervalMs = 500; Commit(); });
         _btnRate500.Margin = new Padding(0, 0, 5, 0);
-        _btnRate1000 = MakePillButton("1000 ms (Ultra-Light)", () => { _settings.UpdateIntervalMs = 1000; Commit(); });
+        _btnRate1000 = MakePillButton("1000 ms (Default)", () => { _settings.UpdateIntervalMs = 1000; Commit(); });
         _btnRate1000.Margin = new Padding(5, 0, 0, 0);
         rateGrid.Controls.Add(_btnRate500, 0, 0);
         rateGrid.Controls.Add(_btnRate1000, 1, 0);
@@ -353,7 +351,7 @@ public sealed class SettingsForm : Form
         // Toggles
         _chkOptimus = new CheckBox
         {
-            Text = "Optimus Sleep-Safe Mode (keep RTX GPU at 0W when asleep)",
+            Text = "Optimus sleep-safe mode (allow idle NVIDIA dGPU to enter D3)",
             AutoSize = true,
             ForeColor = TextPrimary,
             Margin = new Padding(0, 2, 0, 6)
@@ -363,7 +361,7 @@ public sealed class SettingsForm : Form
 
         _chkGraph = new CheckBox
         {
-            Text = "Show micro Frame-Time Graph in Detailed mode (during games)",
+            Text = "Show frame-time graph in Detailed mode",
             AutoSize = true,
             ForeColor = TextPrimary,
             Margin = new Padding(0, 2, 0, 4)

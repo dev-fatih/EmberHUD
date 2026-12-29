@@ -56,7 +56,7 @@ public sealed class LayeredHudForm : Form
     private readonly Pen _sepPen = new(Color.FromArgb(52, 255, 255, 255), 1f);
     private readonly Dictionary<int, SolidBrush> _brushCache = new();
     private readonly Bitmap _measureBmp = new(1, 1, PixelFormat.Format32bppPArgb);
-    private Font? _fontLbl, _fontVal, _fontHero;
+    private Font? _fontLbl, _fontVal;
     private float _cachedFontScale = -1f;
 
     private static readonly Color ColLabel = Color.FromArgb(255, 162, 172, 186);
@@ -99,10 +99,8 @@ public sealed class LayeredHudForm : Form
         if (Math.Abs(_cachedFontScale - scale) < 0.001f && _fontLbl != null) return;
         _fontLbl?.Dispose();
         _fontVal?.Dispose();
-        _fontHero?.Dispose();
         _fontLbl = new Font("Segoe UI", 8.2f * scale, FontStyle.Bold, GraphicsUnit.Point);
         _fontVal = new Font("Segoe UI", 9.6f * scale, FontStyle.Bold, GraphicsUnit.Point);
-        _fontHero = new Font("Segoe UI", 10.2f * scale, FontStyle.Bold, GraphicsUnit.Point);
         _cachedFontScale = scale;
     }
 
@@ -228,7 +226,6 @@ public sealed class LayeredHudForm : Form
         EnsureFonts(scale);
         var fontLbl = _fontLbl!;
         var fontVal = _fontVal!;
-        var fontHero = _fontHero!;
 
         var rows = new List<List<Token>>();
         bool showGraph = false;
@@ -348,7 +345,7 @@ public sealed class LayeredHudForm : Form
         using (var mg = Graphics.FromImage(_measureBmp))
         {
             mg.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-            rowH = mg.MeasureString("FPS 999°", fontHero, PointF.Empty, _sf).Height;
+            rowH = mg.MeasureString("FPS 999°", fontVal, PointF.Empty, _sf).Height + (1.5f * scale);
 
             foreach (var row in rows)
             {
@@ -515,26 +512,83 @@ public sealed class LayeredHudForm : Form
         _measureBmp.Dispose();
         _fontLbl?.Dispose();
         _fontVal?.Dispose();
-        _fontHero?.Dispose();
         foreach (var b in _brushCache.Values) b.Dispose();
         _brushCache.Clear();
         base.OnFormClosing(e);
     }
 
-    [StructLayout(LayoutKind.Sequential)] private struct POINT { public int x, y; }
-    [StructLayout(LayoutKind.Sequential)] private struct SIZE { public int cx, cy; }
-    [StructLayout(LayoutKind.Sequential, Pack = 1)] private struct BLENDFUNCTION { public byte BlendOp, BlendFlags, SourceConstantAlpha, AlphaFormat; }
+    [StructLayout(LayoutKind.Sequential)]
+    private struct POINT
+    {
+        public int x;
+        public int y;
+    }
 
-    [DllImport("user32.dll", SetLastError = true)] private static extern bool UpdateLayeredWindow(IntPtr hwnd, IntPtr hdcDst, ref POINT pptDst, ref SIZE psize, IntPtr hdcSrc, ref POINT pptSrc, int crKey, ref BLENDFUNCTION pblend, int dwFlags);
-    [DllImport("user32.dll")] private static extern IntPtr GetDC(IntPtr hWnd);
-    [DllImport("user32.dll")] private static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
-    [DllImport("gdi32.dll")] private static extern IntPtr CreateCompatibleDC(IntPtr hDC);
-    [DllImport("gdi32.dll")] private static extern bool DeleteDC(IntPtr hdc);
-    [DllImport("gdi32.dll")] private static extern IntPtr SelectObject(IntPtr hDC, IntPtr hObject);
-    [DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr hObject);
-    [DllImport("user32.dll", SetLastError = true)] private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
-    [DllImport("user32.dll", SetLastError = true)] private static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
-    [DllImport("user32.dll", SetLastError = true)] private static extern bool UnregisterHotKey(IntPtr hWnd, int id);
-    [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
-    [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr hWnd, uint uCmd);
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SIZE
+    {
+        public int cx;
+        public int cy;
+    }
+
+    [StructLayout(LayoutKind.Sequential, Pack = 1)]
+    private struct BLENDFUNCTION
+    {
+        public byte BlendOp;
+        public byte BlendFlags;
+        public byte SourceConstantAlpha;
+        public byte AlphaFormat;
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool UpdateLayeredWindow(
+        IntPtr hwnd,
+        IntPtr hdcDst,
+        ref POINT pptDst,
+        ref SIZE psize,
+        IntPtr hdcSrc,
+        ref POINT pptSrc,
+        int crKey,
+        ref BLENDFUNCTION pblend,
+        int dwFlags);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetDC(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
+
+    [DllImport("gdi32.dll")]
+    private static extern IntPtr CreateCompatibleDC(IntPtr hDC);
+
+    [DllImport("gdi32.dll")]
+    private static extern bool DeleteDC(IntPtr hdc);
+
+    [DllImport("gdi32.dll")]
+    private static extern IntPtr SelectObject(IntPtr hDC, IntPtr hObject);
+
+    [DllImport("gdi32.dll")]
+    private static extern bool DeleteObject(IntPtr hObject);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SetWindowPos(
+        IntPtr hWnd,
+        IntPtr hWndInsertAfter,
+        int X,
+        int Y,
+        int cx,
+        int cy,
+        uint uFlags);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool UnregisterHotKey(IntPtr hWnd, int id);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetWindow(IntPtr hWnd, uint uCmd);
 }

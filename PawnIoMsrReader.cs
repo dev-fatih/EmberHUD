@@ -16,6 +16,8 @@ public sealed class PawnIoMsrReader : IDisposable
     private const uint MSR_IA32_TEMPERATURE_TARGET = 0x1A2;
     private const uint MSR_IA32_PACKAGE_THERM_STATUS = 0x1B1;
     private const uint MSR_IA32_THERM_STATUS = 0x19C;
+    private const uint SC_MANAGER_CONNECT = 0x0001;
+    private const uint SERVICE_START = 0x0010;
 
     [UnmanagedFunctionPointer(CallingConvention.StdCall)]
     private delegate int PawnIoOpenDelegate(out IntPtr handle);
@@ -214,6 +216,8 @@ public sealed class PawnIoMsrReader : IDisposable
                             if (size <= 0) break;
                             if (rel == 0 && offset + 40 <= len) // RelationProcessorCore
                             {
+                                // SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX (x64):
+                                // +8: Processor.Flags, +9: EfficiencyClass, +30: GroupCount, +32: GroupMask[0].Mask
                                 byte effClass = Marshal.ReadByte(buf, offset + 9);
                                 ushort groupCount = (ushort)Marshal.ReadInt16(buf, offset + 30);
                                 if (groupCount >= 1)
@@ -340,11 +344,11 @@ public sealed class PawnIoMsrReader : IDisposable
 
     private static void TryStartPawnIoService()
     {
-        IntPtr scm = OpenSCManagerW(null, null, 0x0001);
+        IntPtr scm = OpenSCManagerW(null, null, SC_MANAGER_CONNECT);
         if (scm == IntPtr.Zero) return;
         try
         {
-            IntPtr svc = OpenServiceW(scm, "PawnIO", 0x0010);
+            IntPtr svc = OpenServiceW(scm, "PawnIO", SERVICE_START);
             if (svc == IntPtr.Zero) return;
             try
             {
