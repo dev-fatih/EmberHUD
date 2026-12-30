@@ -11,7 +11,7 @@
     <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
     <AssemblyName>EmberHUD</AssemblyName>
     <RootNamespace>EmberHUD</RootNamespace>
-    <Version>1.0.0</Version>
+    <Version>1.0.1</Version>
     <Authors>dev-fatih</Authors>
     <Description>Native Win32 Alt+R performance overlay (FPS, 1% Low, frame time, CPU/GPU/RAM) using Windows ETW without game injection.</Description>
     <ApplicationIcon>Assets\ember-logo.ico</ApplicationIcon>
