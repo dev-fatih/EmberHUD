@@ -30,6 +30,18 @@ public sealed class HudSettings
     public int UpdateIntervalMs { get; set; } = 1000; // 1000 or 500 ms
     public bool OptimusSleepSafe { get; set; } = true;
     public bool ShowFrameTimeGraph { get; set; } = true;
+
+    public void ResetToDefaults()
+    {
+        Mode = HudDisplayMode.Standard;
+        Corner = HudCorner.TopRight;
+        Scale = 1.0;
+        Opacity = 0.56;
+        EdgeMargin = 10;
+        UpdateIntervalMs = 1000;
+        OptimusSleepSafe = true;
+        ShowFrameTimeGraph = true;
+    }
 }
 
 public static class SettingsStore

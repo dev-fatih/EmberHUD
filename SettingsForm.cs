@@ -376,7 +376,7 @@ public sealed class SettingsForm : Form
         {
             Dock = DockStyle.Fill,
             AutoSize = true,
-            ColumnCount = 3,
+            ColumnCount = 4,
             RowCount = 1,
             BackColor = BgHeader,
             Padding = new Padding(20, 12, 20, 12),
@@ -384,6 +384,7 @@ public sealed class SettingsForm : Form
         };
         footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+        footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
 
         var btnQuit = MakePillButton("Quit EmberHUD", () => { _forceClose = true; _onQuit(); });
@@ -393,6 +394,14 @@ public sealed class SettingsForm : Form
         btnQuit.ForeColor = Color.FromArgb(252, 165, 165);
         btnQuit.FlatAppearance.BorderColor = Color.FromArgb(120, 46, 52);
 
+        var btnReset = MakePillButton("Reset to Defaults", () => { _settings.ResetToDefaults(); Commit(); });
+        btnReset.Dock = DockStyle.None;
+        btnReset.Size = new Size(146, 34);
+        btnReset.BackColor = BgCard;
+        btnReset.ForeColor = Color.FromArgb(214, 222, 234);
+        btnReset.FlatAppearance.BorderColor = BorderSubtle;
+        btnReset.Margin = new Padding(0, 3, 8, 3);
+
         var btnHide = MakePillButton("Hide to Tray", Hide);
         btnHide.Dock = DockStyle.None;
         btnHide.Size = new Size(124, 34);
@@ -401,7 +410,8 @@ public sealed class SettingsForm : Form
         btnHide.FlatAppearance.BorderColor = OrangeAccent;
 
         footer.Controls.Add(btnQuit, 0, 0);
-        footer.Controls.Add(btnHide, 2, 0);
+        footer.Controls.Add(btnReset, 2, 0);
+        footer.Controls.Add(btnHide, 3, 0);
         _root.Controls.Add(footer, 0, 2);
 
         SyncUi();
